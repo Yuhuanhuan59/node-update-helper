@@ -1,6 +1,6 @@
 # 节点更新助手
 
-一个手机优先的静态 PWA：集中查看 GitHub / GitLab 两个 V2Ray Wiki 的节点1、节点2，并独立展示 GitLab SS Wiki 的 SSR、SS 节点；可逐个复制链接或完整参数。V2Ray 两站内容自动比较。后台使用 Python 标准库抓取，GitHub Actions 每30分钟生成 `site/data.json`，GitHub Pages 发布网页。无需服务器、数据库、API Key 或付费中转服务。
+一个手机优先的静态 PWA：集中查看 Free Air / GitLab 两个 V2Ray 页面 的节点1、节点2，并独立展示 GitLab SS Wiki 的 SSR、SS 节点；可逐个复制链接或完整参数。V2Ray 两站内容自动比较。后台使用 Python 标准库抓取，GitHub Actions 每30分钟生成 `site/data.json`，GitHub Pages 发布网页。无需服务器、数据库、API Key 或付费中转服务。
 
 ## 立即部署到 GitHub Pages
 
@@ -43,7 +43,7 @@ git push -u origin main
 
 | 字段 | 含义与来源 |
 | --- | --- |
-| 网页最后编辑 `page_edited_at` | GitHub Wiki 标题区的 `relative-time[datetime]`；GitLab 对应 Wiki 历史页 `#versions` 下的最新提交时间。不是仓库整体更新时间，也不是 HTTP 缓存时间。 |
+| 网页最后编辑 `page_edited_at` | Free Air 页面的 `article:modified_time` / `dateModified` 元数据；GitLab 对应 Wiki 历史页 `#versions` 下的最新提交时间。不是仓库整体更新时间，也不是 HTTP 缓存时间。 |
 | 作者更新时间 `author_updated` | 仅解析正文“更新时间”标签所在行，保留原文、解析值和精度。当前来源的中文时间按北京时间解释；只有日期时标明“仅日期”。 |
 | 最后检测 `checked_at` | 脚本此次实际检测时间，来源级别和整个快照分别保存。`last_success_at` 是该来源最后成功读取完整节点的时间。 |
 
@@ -51,7 +51,7 @@ git push -u origin main
 
 1. 优先选本次成功取得完整节点的来源（含“节点成功、编辑时间失败”的部分成功来源）。失败来源的缓存仍可在卡片单独复制。
 2. 两站都有作者时间时，比较作者时间；否则，如果两站都有网页编辑时间，统一比较网页编辑时间。不会混用两种时间直接比较。
-3. 节点内容一致时任一来源都可使用。内容不同且时间相同或无法比较时，明确显示“先后待确认”；排序相同时稳定选 GitHub（若可用），不声称已确认最新。只有日期的作者时间按整日区间判断；与另一来源时间重叠时也标记先后待确认。
+3. 节点内容一致时任一来源都可使用。内容不同且时间相同或无法比较时，明确显示“先后待确认”；排序相同时稳定选 Free Air（若可用），不声称已确认最新。只有日期的作者时间按整日区间判断；与另一来源时间重叠时也标记先后待确认。
 4. 只有一个本次成功来源时使用该来源，并提示无法确认另一来源是否更新。
 5. 两站均失败时，在已有缓存中按上述时间规则选取；按钮改为“复制上次成功节点”。首次运行又没有缓存时禁用复制。
 
@@ -61,13 +61,13 @@ git push -u origin main
 
 来源：
 
-- [GitHub Wiki 原页面](https://github.com/Alvin9999-newpac/fanqiang/wiki/v2ray%E5%85%8D%E8%B4%B9%E8%B4%A6%E5%8F%B7)
+- [Free Air 原页面](https://alvin9999.com/v2ray%E5%85%8D%E8%B4%B9%E8%B4%A6%E5%8F%B7/)
 - [GitLab Wiki 原页面](https://gitlab.com/zhifan999/fq/-/wikis/v2ray%E5%85%8D%E8%B4%B9%E8%B4%A6%E5%8F%B7)
 - [GitLab SS/SSR Wiki 原页面](https://gitlab.com/zhifan999/fq/-/wikis/ss%E5%85%8D%E8%B4%B9%E8%B4%A6%E5%8F%B7)
 
-GitHub 使用官方域名的 Wiki 原始 Markdown；两个 GitLab 页面使用公开 Wiki API。三个来源并行、独立抓取，单次请求超时20秒，最多尝试3次，限制响应大小。前端只请求同站静态 JSON，没有跨域抓取问题。
+Free Air 读取公开网页的标题、参数表和导入链接；两个 GitLab 页面使用公开 Wiki API 读取正文，并从对应页面的当前版本记录获取编辑时间。三个来源并行、独立抓取，单次请求超时20秒，最多尝试3次，限制响应大小。前端只请求同站静态 JSON，没有跨域抓取问题。
 
-V2Ray 节点解析按 `节点1/节点2` 的粗体标题或 Markdown 标题分段，再寻找该节点的“一键导入链接”子标题和参数表。支持当前 VMess / AnyTLS，以及若干常见导入链接协议；不绑定 IP、域名、端口、UUID 或密码。VMess 会检查其 Base64 JSON 中的必需字段。SS Wiki 使用独立解析：按节点标题定位 SSR、SS，读取横向参数表及对应的“SSR节点链接”/“SS链接”，不把教程中的其它链接误当节点。
+V2Ray 节点解析按 `节点1/节点2` 的粗体标题或 Markdown 标题分段，再寻找该节点的“一键导入链接”子标题和参数表。支持当前 VMess / AnyTLS，以及若干常见导入链接协议；不绑定 IP、域名、端口、UUID 或密码。VMess 会检查其 Base64 JSON 中的必需字段。SS Wiki 使用独立解析：按节点标题定位 SSR、SS，读取横向或纵向参数表及对应的“SSR节点链接”/“SS链接”，不把教程中的其它链接误当节点。
 
 每个来源的两个节点都完整才更新。若缺少标题、表格或链接，或出现多个无法确定的链接，会将该来源判为失败并保留上次完整快照，避免把截断页面当成新数据。SS 来源失败不影响两个 V2Ray 来源，反之亦然。只有编辑时间获取失败时，保留本次新节点并将编辑时间显示为“未获取”；不会拿旧编辑时间冒充新内容的时间。
 
