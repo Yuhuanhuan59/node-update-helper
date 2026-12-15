@@ -62,14 +62,21 @@ MD = f'''# 测试数据（非真实节点）
 ### 无关章节
 vless://unrelated@ignored.invalid:80
 '''
-GH_HTML = '<time datetime="2099-01-01T00:00:00Z"></time><div class="gh-header-meta">edited this page <relative-time datetime="2026-09-03T23:12:27Z"></relative-time></div>'
+GH_HTML = f'''<html><head><meta property="article:modified_time" content="2026-09-03T23:12:27Z"></head><body><article>
+<p>更新时间：北京时间2026年9月4日7点30分更新节点2</p>
+<h5>节点1（vmess）</h5><p>需要 IPv6 网络。</p>
+<table><tr><th>节点参数</th><th>参数值</th></tr><tr><td>Address（地址）</td><td>2001:db8::1</td></tr><tr><td>Port（端口）</td><td>12345</td></tr><tr><td>host（伪装域名）</td><td></td></tr></table>
+<p>节点1（vmess）一键导入链接</p><pre><code>{VMESS}</code></pre>
+<h5>节点2（anytls）</h5><table><tr><th>节点参数</th><th>参数值</th></tr><tr><td>Address（地址）</td><td>example.invalid</td></tr><tr><td>Port（端口）</td><td>9443</td></tr></table>
+<p>节点2（anytls）一键导入链接</p><pre><code>{ANYTLS}</code></pre>
+</article></body></html>'''
 GL_HTML = '<time datetime="2099-01-01T00:00:00Z"></time><section id="versions"><time datetime="2026-09-03T23:13:47Z"></time><time datetime="2026-08-03T00:00:00Z"></time></section>'
 
 
 def source(key='github'):
     def fetch(url):
         if url == fn.SOURCES[key]['content_url']:
-            return json.dumps({'content': MD}) if key == 'gitlab' else MD
+            return json.dumps({'content': MD}) if key == 'gitlab' else GH_HTML
         return GH_HTML if key == 'github' else GL_HTML
     return fn.fetch_source(key, fetch=fetch)
 
@@ -86,11 +93,41 @@ class ParserTests(unittest.TestCase):
         with self.assertRaises(ValueError): fn.parse_ss_nodes(SS_MD.replace(SS, ''))
         with self.assertRaises(ValueError): fn.parse_ss_nodes(SS_MD.replace(SSR, SSR + '\n' + SSR + 'x'))
 
+    def test_ss_wiki_vertical_tables(self):
+        table = '| 项目 | 内容 |\n| --- | --- |\n| 地址 | `example.invalid` |\n| 端口 | 443 |\n| 密码 | demo |\n| 加密方式 | aes-256-gcm |'
+        md = f'#### 节点1（SSR）\n{table}\n**SSR 节点链接**\n{SSR}\n#### 节点2（SS）\n{table}\n**SS 节点链接**\n{SS}'
+        nodes = fn.parse_ss_nodes(md)
+        self.assertEqual(nodes[1]['fields'][0]['value'], 'example.invalid')
+        with self.assertRaises(ValueError):
+            fn.parse_ss_nodes(md.replace('| 端口 | 443 |', ''))
+
     def test_structural_parsing(self):
         nodes = fn.parse_nodes(MD)
         self.assertEqual([n['id'] for n in nodes], [1, 2])
         self.assertEqual(nodes[0]['fields'][-1]['value'], '')
         self.assertEqual(nodes[1]['import_url'], ANYTLS)
+
+    def test_free_air_html_parsing(self):
+        nodes = fn.parse_nodes(fn.page_to_markdown(GH_HTML))
+        self.assertEqual([n['protocol'] for n in nodes], ['vmess', 'anytls'])
+        self.assertEqual(nodes[0]['import_url'], VMESS)
+        self.assertEqual(fn.parse_author_time(fn.page_to_markdown(GH_HTML))['precision'], 'minute')
+
+    def test_free_air_cloudflare_email_link(self):
+        address = 'password@example.invalid'
+        encoded = bytes([0x42] + [ord(char) ^ 0x42 for char in address]).hex()
+        page = f'<pre>anytls://<a href="/cdn-cgi/l/email-protection"><span class="__cf_email__" data-cfemail="{encoded}">[email protected]</span></a>:443</pre>'
+        self.assertIn('anytls://password@example.invalid:443', fn.page_to_markdown(page))
+
+    def test_free_air_anchor_inside_anytls_code(self):
+        authority = 'demo%2Fpassword@example.invalid'
+        encoded = bytes([0x42] + [ord(c) ^ 0x42 for c in authority]).hex()
+        anchor = (f'<a href="/cdn-cgi/l/email-protection" class="__cf_email__" '
+                  f'data-cfemail="{encoded}">[email&#160;protected]</a>')
+        page = GH_HTML.replace(ANYTLS, ANYTLS.replace('&', '&amp;').replace(authority, anchor))
+        result = fn.fetch_source('github', fetch=lambda url: page)
+        self.assertEqual(result['status'], 'ok')
+        self.assertEqual([n['import_url'] for n in result['nodes']], [VMESS, ANYTLS])
 
     def test_crlf_and_heading_variants(self):
         modified = MD.replace('**🚀 节点1（vmess）**', '## 节点 1 (vmess)').replace('**节点1（vmess）一键导入链接**', '### 节点1 (vmess) 一键导入链接')
@@ -116,6 +153,7 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(len(fn.parse_nodes(MD + '\n```\n**🚀 节点1（vmess）**\n```')), 2)
 
     def test_author_time(self):
+        self.assertEqual(fn.parse_author_time('- **更新时间**：北京时间2026年12月9日22点00分更新节点2')['iso'], '2026-12-09T22:00:00+08:00')
         self.assertEqual(fn.parse_author_time(MD)['iso'], '2026-09-04T07:30:00+08:00')
         self.assertEqual(fn.parse_author_time('更新时间：2026-09-04 08:02')['iso'], '2026-09-04T08:02:00+08:00')
         self.assertEqual(fn.parse_author_time('更新时间：2026年9月4日')['precision'], 'day')
@@ -129,6 +167,13 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(fn.parse_edit_time('github', GH_HTML), '2026-09-03T23:12:27Z')
         self.assertEqual(fn.parse_edit_time('gitlab', GL_HTML), '2026-09-03T23:13:47Z')
         with self.assertRaises(ValueError): fn.parse_edit_time('github', '<time datetime="2026-09-04T00:00:00Z">')
+
+    def test_gitlab_current_page_version(self):
+        page = ('<div data-page-version="{&quot;committed_date&quot;:&quot;2026-12-09T13:09:44.000+00:00&quot;}" '
+                'id="js-vue-wiki-app" data-is-page-historical="false"></div>')
+        self.assertEqual(fn.parse_edit_time('gitlab', page), '2026-12-09T13:09:44.000+00:00')
+        with self.assertRaises(ValueError):
+            fn.parse_edit_time('gitlab', page.replace('false', 'true'))
 
     def test_semantic_links(self):
         self.assertEqual(fn.canonical_link(ANYTLS), fn.canonical_link('anytls://demo%2Fpassword@example.invalid:9443?sni=example.invalid&security=tls#renamed'))
@@ -171,9 +216,17 @@ class RecoveryAndSelectionTests(unittest.TestCase):
         self.assertEqual(latest['source_id'], 'gitlab')
         self.assertTrue(comparison['includes_stale'])
 
+    def test_old_github_snapshot_not_reused_for_free_air(self):
+        previous = source()
+        previous['url'] = 'https://github.com/old-wiki'
+        def fail(url): raise TimeoutError('offline')
+        result = fn.fetch_source('github', previous, fetch=fail)
+        self.assertFalse(result['stale'])
+        self.assertEqual(result['nodes'], [])
+
     def test_metadata_failure_keeps_new_nodes(self):
         def fetch(url):
-            if url == fn.SOURCES['github']['content_url']: return MD
+            if url == fn.SOURCES['github']['content_url']: return GH_HTML.replace('article:modified_time', 'article:published_time')
             raise TimeoutError('time endpoint failed')
         result = fn.fetch_source('github', source(), fetch=fetch)
         self.assertEqual(result['status'], 'partial')
