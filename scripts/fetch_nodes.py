@@ -18,9 +18,9 @@ from urllib.request import Request, urlopen
 SLUG = quote("v2ray免费账号", safe="")
 SOURCES = {
     "github": {
-        "name": "GitHub · V2Ray",
-        "url": f"https://github.com/Alvin9999-newpac/fanqiang/wiki/{SLUG}",
-        "content_url": f"https://raw.githubusercontent.com/wiki/Alvin9999-newpac/fanqiang/{SLUG}.md",
+        "name": "Free Air · V2Ray",
+        "url": f"https://alvin9999.com/{SLUG}/",
+        "content_url": f"https://alvin9999.com/{SLUG}/",
     },
     "gitlab": {
         "name": "GitLab · V2Ray",
@@ -78,8 +78,13 @@ class EditTimeParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        own_scope = (self.source == "github" and "gh-header-meta" in attrs.get("class", "").split()) or (
-            self.source == "gitlab" and attrs.get("id") == "versions")
+        # GitLab renders history client-side. The current wiki page embeds
+        # the revision it displays in the app's HTML attributes.
+        if self.source == "gitlab" and attrs.get("id") == "js-vue-wiki-app" and attrs.get("data-is-page-historical") != "true":
+            version = json.loads(attrs.get("data-page-version") or "{}")
+            if isinstance(version, dict) and timestamp(version.get("committed_date")):
+                self.times.append(version["committed_date"])
+        own_scope = self.source == "gitlab" and attrs.get("id") == "versions"
         active = own_scope or any(entry[1] for entry in self.stack)
         if active and tag in ("relative-time", "time") and timestamp(attrs.get("datetime")):
             self.times.append(attrs["datetime"])
@@ -94,6 +99,12 @@ class EditTimeParser(HTMLParser):
 
 
 def parse_edit_time(source, page):
+    if source == "github":
+        candidates = re.findall(r'(?:article:modified_time|dateModified|modified_time)[^>\n]{0,180}?(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:[+-]\d\d:?\d\d|Z))', page, re.I)
+        candidates += re.findall(r'"dateModified"\s*:\s*"(20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:[+-]\d\d:?\d\d|Z))"', page)
+        if candidates:
+            return max(candidates, key=timestamp)
+        raise ValueError("未找到网页最后编辑时间")
     parser = EditTimeParser(source)
     parser.feed(page)
     if not parser.times:
@@ -109,7 +120,7 @@ def plain(text):
 def parse_author_time(markdown):
     # Anchor on update labels; don't mistake an old incident date for an update.
     for line in markdown.splitlines():
-        clean = plain(line).lstrip("# ")
+        clean = re.sub(r"^[-*+]\s+", "", plain(line).lstrip("# "))
         if not re.match(r"(?:最后)?更新时间\s*[:：]", clean):
             continue
         value = re.split(r"[:：]", clean, maxsplit=1)[1].strip()
@@ -131,6 +142,67 @@ def heading(line):
         return None
     text = plain(re.sub(r"^#{1,6}\s*", "", stripped))
     return re.fullmatch(r"(?:🚀\s*)?节点\s*([12])\s*(?:[（(]([^）)]+)[）)])?\s*(一键导入链接)?\s*[:：]?", text)
+
+
+class PageTextParser(HTMLParser):
+    """Turn the public article's headings, rows and code into parseable text."""
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts = []
+        self.skip = 0
+        self.cf_email_tag = None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "nav"):
+            self.skip += 1
+        if self.skip or self.cf_email_tag:
+            return
+        # Free Air wraps the user@host part of a URI in either an anchor
+        # or a span. Suppress only that element's placeholder text.
+        attributes = dict(attrs)
+        if tag in ("a", "span") and "__cf_email__" in attributes.get("class", "").split():
+            try:
+                data = bytes.fromhex(attributes.get("data-cfemail") or "")
+                if len(data) > 1:
+                    self.parts.append(bytes(byte ^ data[0] for byte in data[1:]).decode("utf-8"))
+                    self.cf_email_tag = tag
+            except ValueError:
+                pass
+            return
+        if re.fullmatch(r"h[1-6]", tag):
+            self.parts.append("\n" + "#" * int(tag[1]) + " ")
+        elif tag in ("p", "li", "pre", "blockquote"):
+            self.parts.append("\n")
+        elif tag == "tr":
+            self.parts.append("\n|")
+        elif tag in ("td", "th"):
+            self.parts.append(" ")
+        elif tag == "br":
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag == self.cf_email_tag:
+            self.cf_email_tag = None
+            return
+        if tag in ("script", "style", "nav"):
+            self.skip = max(0, self.skip - 1)
+            return
+        if self.skip:
+            return
+        if tag in ("td", "th"):
+            self.parts.append("|")
+        elif tag in ("p", "li", "pre", "blockquote", "tr") or re.fullmatch(r"h[1-6]", tag):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip and not self.cf_email_tag:
+            self.parts.append(data)
+
+
+def page_to_markdown(page):
+    parser = PageTextParser()
+    parser.feed(page)
+    return "\n".join(re.sub(r"[ \t]+", " ", line).strip() for line in "".join(parser.parts).splitlines())
 
 
 def canonical_link(link):
@@ -169,7 +241,7 @@ def parse_nodes(markdown):
         start, title = candidates[0]
         end = next((pos for pos, _ in sections if pos > start), len(lines))
         section = lines[start + 1:end]
-        import_at = next((i for i, line in enumerate(section) if (m := heading(line)) and m.group(1) == number and m.group(3)), None)
+        import_at = next((i for i, line in enumerate(section) if ((m := heading(line)) and m.group(1) == number and m.group(3)) or re.fullmatch(rf"节点\s*{number}\s*[（(][^）)]+[）)]\s*一键导入链接", plain(line))), None)
         if import_at is None:
             raise ValueError(f"节点{number}缺少一键导入链接标题")
         # End import subsection at the next formatted heading / horizontal rule.
@@ -204,7 +276,7 @@ def parse_nodes(markdown):
 
 
 def parse_ss_nodes(markdown):
-    """Read the SS wiki's numbered SSR/SS sections and horizontal tables."""
+    """Read both the row-based and column-based SS wiki tables."""
     lines = markdown.replace("\r\n", "\n").splitlines()
     sections = []
     fenced = False
@@ -252,9 +324,14 @@ def parse_ss_nodes(markdown):
             if line.strip().startswith("|"):
                 rows.append([plain(cell) for cell in re.split(r"(?<!\\)\|", line.strip().strip("|"))])
         rows = [row for row in rows if not all(re.fullmatch(r"[:\s-]*", cell) for cell in row)]
-        if len(rows) != 2 or len(rows[0]) < 5 or len(rows[1]) < len(rows[0]):
+        if rows and rows[0] == ["项目", "内容"] and all(len(row) == 2 for row in rows):
+            fields = [{"label": label, "value": value} for label, value in rows[1:] if label]
+        elif len(rows) == 2 and len(rows[0]) >= 5 and len(rows[1]) >= len(rows[0]):
+            fields = [{"label": label, "value": value} for label, value in zip(rows[0], rows[1]) if label]
+        else:
+            fields = []
+        if not {"地址", "端口", "密码", "加密方式"}.issubset({f["label"] for f in fields if f["value"]}):
             raise ValueError(f"SS 页面节点{number}参数表缺失或不完整")
-        fields = [{"label": label, "value": value} for label, value in zip(rows[0], rows[1]) if label]
         params = {re.sub(r"\s+", "", field["label"]): field["value"] for field in fields}
         fingerprint = hashlib.sha256(json.dumps({"link": link.split("#", 1)[0], "fields": params}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
         notes = [plain(line) for line in section[:link_at] if line.strip() and not line.strip().startswith("|")]
@@ -266,7 +343,7 @@ def parse_ss_nodes(markdown):
 def fetch_ss_source(previous=None, fetch=request_text):
     config = SS_SOURCE
     result = {"id": config["id"], **config, "status": "error", "stale": False, "checked_at": now_iso(),
-              "last_success_at": None, "page_edited_at": None, "page_edit_url": config["url"] + "/history",
+              "last_success_at": None, "page_edited_at": None, "page_edit_url": config["url"],
               "author_updated": {"raw": None, "iso": None, "precision": None}, "nodes": [], "warnings": [], "error": None}
     try:
         markdown = json.loads(fetch(config["content_url"]))["content"]
@@ -292,15 +369,15 @@ def fetch_ss_source(previous=None, fetch=request_text):
 def fetch_source(key, previous=None, fetch=request_text):
     config = SOURCES[key]
     result = {"id": key, **config, "status": "error", "stale": False, "checked_at": now_iso(),
-              "last_success_at": None, "page_edited_at": None, "page_edit_url": config["url"] + ("/history" if key == "gitlab" else ""),
+              "last_success_at": None, "page_edited_at": None, "page_edit_url": config["url"],
               "author_updated": {"raw": None, "iso": None, "precision": None}, "nodes": [], "warnings": [], "error": None}
     try:
         raw = fetch(config["content_url"])
-        markdown = json.loads(raw)["content"] if key == "gitlab" else raw
+        markdown = json.loads(raw)["content"] if key == "gitlab" else page_to_markdown(raw)
         result["nodes"] = parse_nodes(markdown)
         result["author_updated"] = parse_author_time(markdown)
         try:
-            result["page_edited_at"] = parse_edit_time(key, fetch(result["page_edit_url"]))
+            result["page_edited_at"] = parse_edit_time(key, raw if key == "github" else fetch(result["page_edit_url"]))
         except Exception as exc:
             result["warnings"].append(f"编辑时间获取失败：{type(exc).__name__}: {exc}")
         if result["author_updated"]["raw"] and not result["author_updated"]["iso"]:
@@ -308,7 +385,7 @@ def fetch_source(key, previous=None, fetch=request_text):
         result["status"] = "partial" if result["warnings"] else "ok"
         result["last_success_at"] = now_iso()
     except Exception as exc:
-        if previous and len(previous.get("nodes", [])) == 2:
+        if previous and previous.get("url") == config["url"] and len(previous.get("nodes", [])) == 2:
             for field in ("nodes", "author_updated", "page_edited_at", "last_success_at"):
                 result[field] = copy.deepcopy(previous.get(field))
             result["stale"] = True
