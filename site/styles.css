@@ -257,6 +257,7 @@ main { width: 750px; padding: 0 34px 49px; }
   object-fit: contain;
 }
 .source-logo-gitlab { padding: 16px 15px 18px; }
+.source-logo-freeair { display: grid; place-items: center; color: #fff; background: #4257d6; font-size: 30px; font-weight: 800; }
 .source-name h2 { margin: 0; color: var(--ink); font-size: 38px; line-height: 45px; }
 .source-origin { display: block; text-decoration: none; }
 .pill {

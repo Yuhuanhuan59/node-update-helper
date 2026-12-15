@@ -2,8 +2,8 @@ const $ = (id) => document.getElementById(id);
 let snapshot = null;
 let busy = false;
 let toastTimer;
-const LOCAL_KEY = 'node-helper-snapshot-v1';
-const names = { github: 'GitHub · V2Ray', gitlab: 'GitLab · V2Ray', ss_gitlab: 'GitLab · SS/SSR' };
+const LOCAL_KEY = 'node-helper-snapshot-v2';
+const names = { github: 'Free Air · V2Ray', gitlab: 'GitLab · V2Ray', ss_gitlab: 'GitLab · SS/SSR' };
 function compactTime(value, seconds = false) {
   if (!value || Number.isNaN(Date.parse(value))) return '未获取';
   const options = { timeZone: 'Asia/Shanghai', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false };
@@ -107,16 +107,14 @@ function sourceCard(source) {
   const origin = element('a', 'source-origin');
   // Only known origins are made clickable.
   const url = new URL(source.url);
-  if (url.protocol === 'https:' && ['github.com', 'gitlab.com'].includes(url.hostname)) origin.href = url.href;
+  if (url.protocol === 'https:' && ['alvin9999.com', 'gitlab.com'].includes(url.hostname)) origin.href = url.href;
   origin.target = '_blank'; origin.rel = 'noopener noreferrer';
   origin.setAttribute('aria-label', `打开 ${names[source.id] || source.name} 原始页面`);
   origin.append(element('h2', '', names[source.id] || source.name));
   info.append(origin);
-  const logo = element('img', 'source-logo');
   const logoId = source.id === 'ss_gitlab' ? 'gitlab' : source.id;
-  logo.classList.add(`source-logo-${logoId}`);
-  logo.src = `./icons/${logoId}.svg`;
-  logo.alt = '';
+  const logo = source.id === 'github' ? element('span', 'source-logo source-logo-freeair', 'F') : element('img', `source-logo source-logo-${logoId}`);
+  if (source.id !== 'github') { logo.src = `./icons/${logoId}.svg`; logo.alt = ''; }
   name.append(logo, info);
   const label = source.stale ? '上次成功数据' : source.status === 'ok' ? '获取正常' : source.status === 'partial' ? '部分获取' : '获取失败';
   const pillClass = source.status === 'ok' && !source.stale ? 'pill' : source.status === 'error' && !source.stale ? 'pill error' : 'pill warn';
@@ -140,7 +138,7 @@ function sourceCard(source) {
 }
 function valid(data) {
   const validSource = s => Array.isArray(s.nodes) && s.nodes.every(n => Array.isArray(n.fields) && typeof n.import_url === 'string' && typeof n.protocol === 'string');
-  return data?.schema_version === 1 && Array.isArray(data.sources) && data.sources.length === 2 && data.latest && data.comparison && data.sources.every(s => ['github', 'gitlab'].includes(s.id) && validSource(s)) && (!data.ss_source || (data.ss_source.id === 'ss_gitlab' && validSource(data.ss_source)));
+  return data?.schema_version === 1 && Array.isArray(data.sources) && data.sources.length === 2 && data.latest && data.comparison && data.sources.every(s => ['github', 'gitlab'].includes(s.id) && validSource(s) && (s.id !== 'github' || s.url?.startsWith('https://alvin9999.com/'))) && (!data.ss_source || (data.ss_source.id === 'ss_gitlab' && validSource(data.ss_source)));
 }
 function render(data, cached = false) {
   snapshot = data;
