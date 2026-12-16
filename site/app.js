@@ -150,7 +150,7 @@ function render(data, cached = false) {
   if (cached) alerts.push('暂时无法读取在线结果，正在显示本机缓存。');
   // Scheduled GitHub Actions can be delayed for several hours during busy periods.
   const staleAfterMinutes = Math.max(12 * 60, Number(data.interval_minutes || 30) * 24);
-  if (age > staleAfterMinutes * 60 * 1000) alerts.push('后台检测已超过12小时未更新，请检查 GitHub Actions 是否正常运行。');
+  if (age > staleAfterMinutes * 60 * 1000) alerts.push('后台数据已超过12小时未更新，当前展示的是上次检测结果。');
   if (data.sources.some(s => s.stale)) alerts.push('部分来源本次获取失败，卡片保留上次成功数据。');
   if (data.ss_source?.stale) alerts.push('SS / SSR 来源本次获取失败，卡片保留上次成功数据。');
   $('notice').textContent = alerts.join(' ');
